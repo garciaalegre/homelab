@@ -7,6 +7,7 @@
 | **autoheal** | Restarts containers labelled `autoheal=true` that turn `unhealthy` (5 min grace after start). Never the proxy: a restart loop there would lock every UI | — |
 | **Diun** | New versions of the images in use, Mondays 08:00. Updates nothing | Telegram |
 | **Push watchdogs** | Things no HTTP check can see (below) | Uptime Kuma push → Telegram |
+| **healthchecks.io** | The whole house from outside: server, power, internet line | Email / Telegram |
 
 ## Push watchdogs
 
@@ -23,6 +24,22 @@ no proxy, no TLS, so they keep working when the internet does not.
   Frigate stopped recording for days without anyone noticing.
 - [`backup.sh`](../scripts/backup.sh) reports every night; a missed night
   is an alert.
+
+## Who watches the watcher?
+
+Everything above runs on the same server. If the server dies, the power goes
+out or the internet line drops, Uptime Kuma cannot tell anyone. So the server
+also pings an **external** dead man's switch ([healthchecks.io](https://healthchecks.io),
+free plan):
+
+- [`heartbeat.sh`](../scripts/heartbeat.sh), every 5 min (`heartbeat.timer`),
+  pings `HEALTHCHECKS_PING_URL`. On the healthchecks.io side: period 5 min,
+  grace 10 min. No ping for 15 min → alert.
+- It sends `/fail` when the monitoring itself is broken (Docker not answering,
+  Uptime Kuma stopped or unhealthy), the one thing Uptime Kuma cannot report.
+- Optional second check from the rescue box (a cron `curl` to another check):
+  if only the server's check goes silent, the server is down; if both do, it
+  is the power or the internet line.
 
 ## Health checks
 

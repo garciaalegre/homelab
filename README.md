@@ -53,12 +53,13 @@ scripts/
   deploy.sh               pull-based deployment with health checks and rollback
   backup.sh               nightly restic backup (local + Google Drive)
   frigate-watchdog.sh     "is Frigate recording?" → Uptime Kuma push monitor
+  heartbeat.sh            external dead man's switch (healthchecks.io)
   onvif-cameras.py        manage ONVIF cameras: clock, video, network, reboot
   collect-host-config.sh  copy host /etc files into the backup (not into Git)
   install-units.sh        render and install the systemd units
   lib.sh                  shared helpers
   managed-files.txt       repo files that deploy.sh copies into $DATA_DIR
-systemd/                  units for deploy, backup, watchdog and camera clock
+systemd/                  units for deploy, backup, watchdogs, heartbeat and camera clock
 ci/                       compose policy checks and their allow-lists
 docs/                     how and why everything works
 ```
