@@ -1,0 +1,9 @@
+[Unit]
+Description=Camera clock every 15 minutes (they reset to 1980 after a power cut)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

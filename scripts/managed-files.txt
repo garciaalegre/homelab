@@ -1,0 +1,7 @@
+# Files that live in the repo but are read by a container from $DATA_DIR.
+# deploy.sh copies them into place when they change in Git and restarts the
+# service. If someone edits them on the server (e.g. from Frigate's UI),
+# deploy.sh refuses to overwrite them and notifies instead.
+#
+# repo_path|server_path|service_to_restart      ($DATA_DIR is expanded from .env)
+config/frigate/config.yml|$DATA_DIR/frigate/config/config.yml|frigate

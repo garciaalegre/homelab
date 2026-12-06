@@ -1,0 +1,13 @@
+[Unit]
+Description=Deploy the homelab from GitHub (deploy branch)
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=@HOMELAB_USER@
+WorkingDirectory=@REPO_DIR@
+ExecStart=@REPO_DIR@/scripts/deploy.sh
+# A Node-RED rebuild plus the health wait can take a while
+TimeoutStartSec=20min
+Nice=10

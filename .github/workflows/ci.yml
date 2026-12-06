@@ -1,0 +1,75 @@
+# Homelab CI.
+#
+# - On every push and pull request: validate the compose file against the
+#   policy, lint scripts, YAML and the Dockerfile, scan for secrets, and build
+#   the Node-RED image.
+# - On a push to `main` that passes: move the `deploy` branch to that commit.
+#   The server only deploys `deploy` (scripts/deploy.sh), so it never receives
+#   a commit that has not passed these checks.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # gitleaks scans the whole history
+
+      - name: Compose policy (digests, ports, docker socket, secrets)
+        run: ./ci/check-compose.sh
+
+      - name: Shell scripts (shellcheck)
+        run: shellcheck -x -S warning scripts/*.sh ci/*.sh
+
+      - name: Python scripts compile
+        run: python3 -m py_compile scripts/*.py
+
+      - name: YAML (yamllint)
+        run: |
+          pip install --quiet yamllint
+          yamllint -c .yamllint .
+
+      - name: Dockerfile (hadolint)
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+          failure-threshold: error
+
+      - name: Secrets in history (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Node-RED image builds
+        run: docker build -t node-red-ci .
+
+  promote:
+    # Only pushes to main that passed `validate`
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Move the deploy branch to this commit
+        # No --force on purpose: if main's history was rewritten, this step
+        # fails and the server receives nothing unexpected.
+        run: git push origin "HEAD:refs/heads/deploy"

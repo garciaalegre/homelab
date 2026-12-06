@@ -1,0 +1,355 @@
+# Homelab stack — a single Compose project on one Debian server.
+#
+# Everything host-specific (paths, LAN IP, timezone, secrets) comes from .env:
+# copy .env.example to .env and adapt it. Variables written as ${VAR:?...}
+# are mandatory: Compose refuses to start if they are missing, so a
+# half-configured .env can never mount an empty path.
+#
+# Security model (see docs/security.md):
+#   - Only WireGuard (51820/udp) is forwarded from the internet.
+#   - Admin panels bind to 127.0.0.1 and are reached through an SSH tunnel.
+#   - Every image is pinned by digest; updating means changing the digest.
+
+networks:
+  proxy:
+    name: proxy
+  backend:
+    name: backend
+
+services:
+  # ---------------------------------------------------------------------------
+  # Reverse proxy: Nginx Proxy Manager (TLS via Let's Encrypt DNS-01 on DuckDNS)
+  # ---------------------------------------------------------------------------
+  nginx-proxy:
+    depends_on:
+      - wg-easy
+      - node-red
+      - frigate
+      - uptime-kuma
+      - beszel
+    image: jc21/nginx-proxy-manager:2.17.1@sha256:04a9d0835560b9719ab577275f84fe1f713298a1c1e2bdefa034b87f10e062e1
+    container_name: nginx-proxy
+    restart: unless-stopped
+    # No autoheal label on purpose: a restart loop here would lock you out
+    # of every web UI and make the problem harder to diagnose.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:81/api/"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - '80:80'    # LAN + VPN only: the router does NOT forward 80/443
+      - '443:443'
+      # Admin panel, localhost only:  ssh -L 8181:localhost:81 <user>@<server>
+      - '127.0.0.1:81:81'
+    volumes:
+      - ${DATA_DIR:?set DATA_DIR in .env}/npm/data:/data
+      - ${DATA_DIR:?set DATA_DIR in .env}/npm/letsencrypt:/etc/letsencrypt
+    networks:
+      - proxy    # front side
+      - backend  # to proxy_pass to the services behind it
+
+  # ---------------------------------------------------------------------------
+  # DNS + ad blocking: AdGuard Home (also rewrites *.<domain> to the LAN IP)
+  # ---------------------------------------------------------------------------
+  adguard:
+    image: adguard/adguardhome:v0.107.80@sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c
+    container_name: adguard
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "nslookup", "example.com", "127.0.0.1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    labels:
+      - autoheal=true
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ${DATA_DIR:?set DATA_DIR in .env}/adguard/work:/opt/adguardhome/work
+      - ${DATA_DIR:?set DATA_DIR in .env}/adguard/conf:/opt/adguardhome/conf
+    ports:
+      - "53:53/tcp"
+      - "53:53/udp"
+      - "127.0.0.1:3000:3000"   # admin panel, SSH tunnel only
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # VPN: wg-easy (v15 keeps its settings in its own database, not in env vars)
+  # ---------------------------------------------------------------------------
+  wg-easy:
+    image: ghcr.io/wg-easy/wg-easy:15.5.0@sha256:071f79a639e9361123a5e57733107320207b844ddbbd92dfa6962f541fe8aac8
+    container_name: wg-easy
+    restart: unless-stopped
+    environment:
+      - INSECURE=true          # panel served over plain HTTP, only inside the SSH tunnel
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ${DATA_DIR:?set DATA_DIR in .env}/wireguard-v15:/etc/wireguard
+      - /lib/modules:/lib/modules:ro
+    labels:
+      - autoheal=true
+    ports:
+      - "51820:51820/udp"        # the ONLY port forwarded from the internet
+      - "127.0.0.1:51821:51821"  # admin panel, SSH tunnel only
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    sysctls:
+      - net.ipv4.ip_forward=1
+      - net.ipv4.conf.all.src_valid_mark=1
+      - net.ipv6.conf.all.disable_ipv6=0
+      - net.ipv6.conf.all.forwarding=1
+      - net.ipv6.conf.default.forwarding=1
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # HMI for two Omron PLCs: Node-RED + Dashboard 2.0 (see docs/plc-node-red.md)
+  # ---------------------------------------------------------------------------
+  node-red:
+    build: .
+    container_name: node-red
+    restart: unless-stopped
+    labels:
+      - autoheal=true
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ${DATA_DIR:?set DATA_DIR in .env}/nodered:/data
+    environment:
+      - TZ=${TZ:?set TZ in .env}
+      - CP1E_HOST=${CP1E_HOST}
+      - CP1E_PORT=${CP1E_PORT}
+      - CP1L_HOST=${CP1L_HOST}
+      - CP1L_PORT=${CP1L_PORT}
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # NVR: Frigate with OpenVINO on the Intel iGPU (see docs/cameras.md)
+  # ---------------------------------------------------------------------------
+  frigate:
+    image: ghcr.io/blakeblackshear/frigate:0.18.3@sha256:d1a3e0008557bb3f3314d442ecd4ba68e9b16ab7872d64612649f7a6e5156635
+    container_name: frigate
+    restart: unless-stopped
+    labels:
+      - autoheal=true
+    stop_grace_period: 30s
+    shm_size: "512mb"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: 4g
+    security_opt:
+      - no-new-privileges:true
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ${DATA_DIR:?set DATA_DIR in .env}/frigate/config:/config
+      - type: bind
+        source: ${STORAGE_DIR:?set STORAGE_DIR in .env}/frigate_media
+        target: /media/frigate
+        bind:
+          create_host_path: false   # if the HDD is not mounted, fail instead of filling the SSD
+      - type: tmpfs
+        target: /tmp/cache
+        tmpfs:
+          size: 1000000000
+    ports:
+      - "8555:8555/tcp"   # WebRTC (cannot go through the proxy); filtered to LAN+VPN in DOCKER-USER
+      - "8555:8555/udp"
+    environment:
+      FRIGATE_TAPO_USER: ${FRIGATE_TAPO_USER}
+      FRIGATE_TAPO_PASSWORD: ${FRIGATE_TAPO_PASSWORD}
+      FRIGATE_CAM_PASSWORD: ${FRIGATE_CAM_PASSWORD}
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # Dynamic DNS: keeps <subdomain>.duckdns.org pointing at the home IP
+  # ---------------------------------------------------------------------------
+  duckdns:
+    image: lscr.io/linuxserver/duckdns:16e9a751-ls99@sha256:b692b1584655661c952dafad7fb594a1e9422e48c5dfe1b3400bb5b293bdb9ab
+    container_name: duckdns
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "https://www.duckdns.org"]
+      interval: 300s
+      timeout: 20s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=${TZ:?set TZ in .env}
+      - SUBDOMAINS=${DUCK_SUBDOMAIN}
+      - TOKEN=${DUCK_TOKEN}
+      - LOG_FILE=false
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # Availability monitoring + Telegram alerts: Uptime Kuma
+  # ---------------------------------------------------------------------------
+  uptime-kuma:
+    image: louislam/uptime-kuma:2.5.12@sha256:8e4b6bef96417ec98a35dc103c99cc64fc229a01e584e56d95d9004d2003c02a
+    container_name: uptime-kuma
+    restart: unless-stopped
+    # Resolve the public names to the LAN IP so the HTTPS checks go through
+    # the proxy without depending on external DNS.
+    extra_hosts:
+      - "nodered.${DUCK_SUBDOMAIN}.duckdns.org:${SERVER_LAN_IP:?set SERVER_LAN_IP in .env}"
+      - "camaras.${DUCK_SUBDOMAIN}.duckdns.org:${SERVER_LAN_IP:?set SERVER_LAN_IP in .env}"
+      - "control.${DUCK_SUBDOMAIN}.duckdns.org:${SERVER_LAN_IP:?set SERVER_LAN_IP in .env}"
+      - "uptime.${DUCK_SUBDOMAIN}.duckdns.org:${SERVER_LAN_IP:?set SERVER_LAN_IP in .env}"
+      - "status.${DUCK_SUBDOMAIN}.duckdns.org:${SERVER_LAN_IP:?set SERVER_LAN_IP in .env}"
+    labels:
+      - autoheal=true
+    security_opt:
+      - no-new-privileges:true
+    # No docker.sock: Docker monitors use tcp://docker-socket-proxy:2375 (read-only)
+    volumes:
+      - ${DATA_DIR:?set DATA_DIR in .env}/uptime-kuma:/app/data
+    ports:
+      - "127.0.0.1:3001:3001"
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # Resource monitoring with history: Beszel hub + agent
+  # ---------------------------------------------------------------------------
+  beszel:
+    image: henrygd/beszel:0.21.2@sha256:b0be90bd4aee2993fde763032a5098ce4386fba43cfe5031ec017b8d9e8c97a2
+    container_name: beszel
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ${DATA_DIR:?set DATA_DIR in .env}/beszel:/beszel_data
+    ports:
+      - "127.0.0.1:8090:8090"
+    networks:
+      - backend
+
+  beszel-agent:
+    image: henrygd/beszel-agent:0.21.2@sha256:343254226ae57a5cc6f8c23c755b1464730aba2abc7043116a2e222711ec6e1a
+    container_name: beszel-agent
+    restart: unless-stopped
+    network_mode: host
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ${STORAGE_DIR:?set STORAGE_DIR in .env}:/extra-filesystems/storage_hdd:ro
+    environment:
+      KEY: ${BESZEL_KEY}
+      TOKEN: ${BESZEL_TOKEN}
+      HUB_URL: http://127.0.0.1:8090
+      LISTEN: "45876"
+
+  # ---------------------------------------------------------------------------
+  # Restricted Docker API for autoheal and diun: read-only + container restarts
+  # (POST=0 blocks /containers/create, i.e. root-equivalent requests)
+  # ---------------------------------------------------------------------------
+  docker-socket-proxy:
+    image: lscr.io/linuxserver/socket-proxy:3.4.9-r0-ls109@sha256:0d164a964d46a6981b97fd82809175f7348720f43db7b54856aebbfbfb3c35f2
+    container_name: docker-socket-proxy
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /run
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      - CONTAINERS=1
+      - IMAGES=1
+      - POST=0
+      - ALLOW_RESTARTS=1
+      - INFO=1
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # Restarts containers that turn unhealthy (only those labelled autoheal=true)
+  # ---------------------------------------------------------------------------
+  autoheal:
+    image: willfarrell/autoheal:latest@sha256:068de6f13cd02e010ca8f06b0d34ef81db2b4ec392475e16433a9bcde6603884
+    container_name: autoheal
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      - AUTOHEAL_CONTAINER_LABEL=autoheal
+      - AUTOHEAL_INTERVAL=30
+      - AUTOHEAL_START_PERIOD=300
+      - DOCKER_SOCK=tcp://docker-socket-proxy:2375
+      - CURL_TIMEOUT=60
+    depends_on:
+      - docker-socket-proxy
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # Notifies (Telegram, Mondays 08:00) when images have new versions.
+  # It never updates anything: updates are digest changes committed to Git.
+  # ---------------------------------------------------------------------------
+  diun:
+    image: crazymax/diun:4.34.0@sha256:f350e8e7cc0e3b33d500e2fc462ac9273d8954327f32e2501b34b6bef5a0de3e
+    container_name: diun
+    restart: unless-stopped
+    command: serve
+    environment:
+      - TZ=${TZ:?set TZ in .env}
+      - DIUN_WATCH_SCHEDULE=0 8 * * 1
+      - DIUN_PROVIDERS_DOCKER=true
+      - DIUN_PROVIDERS_DOCKER_WATCHBYDEFAULT=true
+      - DIUN_PROVIDERS_DOCKER_ENDPOINT=tcp://docker-socket-proxy:2375
+      - DIUN_NOTIF_TELEGRAM_TOKEN=${TELEGRAM_TOKEN}
+      - DIUN_NOTIF_TELEGRAM_CHATIDS=${TELEGRAM_CHATID}
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ${DATA_DIR:?set DATA_DIR in .env}/diun:/data
+    depends_on:
+      - docker-socket-proxy
+    networks:
+      - backend
+
+  # ---------------------------------------------------------------------------
+  # Docker web UI. Full socket access = root on the host, so it is NEVER
+  # published through the proxy: localhost + SSH tunnel only.
+  # ---------------------------------------------------------------------------
+  portainer:
+    image: portainer/portainer-ce:2.45.4-alpine@sha256:15f6680e9c3260154684343566df3c168956e352a8cca8a50bcd81ce31df0143
+    container_name: portainer
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${DATA_DIR:?set DATA_DIR in .env}/portainer:/data
+    ports:
+      - "127.0.0.1:9000:9000"
+    networks:
+      - backend

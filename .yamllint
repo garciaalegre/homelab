@@ -1,0 +1,6 @@
+extends: relaxed
+rules:
+  line-length: disable
+  truthy: disable
+  comments-indentation: disable
+  new-line-at-end-of-file: disable

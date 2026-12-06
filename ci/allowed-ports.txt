@@ -1,0 +1,10 @@
+# Ports that may listen on ALL interfaces of the server.
+# Everything else must bind to 127.0.0.1 (admin panels go through an SSH tunnel).
+# Format: service port/protocol   (adding a line here is a deliberate decision)
+nginx-proxy 80/tcp
+nginx-proxy 443/tcp
+adguard 53/tcp
+adguard 53/udp
+wg-easy 51820/udp
+frigate 8555/tcp
+frigate 8555/udp

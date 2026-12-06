@@ -1,0 +1,6 @@
+# Services allowed to mount /var/run/docker.sock. Even read-only (:ro) the
+# socket gives full control of Docker, which is root on the host.
+# Format: service   # reason
+docker-socket-proxy   # its whole purpose; exposes a filtered, read-only API
+portainer             # management UI, reachable only through an SSH tunnel
+beszel-agent          # per-container metrics; no web UI

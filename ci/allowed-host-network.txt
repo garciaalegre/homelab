@@ -1,0 +1,2 @@
+# Services allowed to use network_mode: host
+beszel-agent

@@ -1,0 +1,9 @@
+[Unit]
+Description=Set the clock of the ONVIF cameras (no RTC battery, no NTP)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@HOMELAB_USER@
+ExecStart=/usr/bin/python3 @REPO_DIR@/scripts/onvif-cameras.py time

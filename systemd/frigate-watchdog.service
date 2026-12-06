@@ -1,0 +1,8 @@
+[Unit]
+Description=Check that Frigate can record (Uptime Kuma push monitor)
+After=docker.service
+
+[Service]
+Type=oneshot
+# root: writes a probe file on the recordings disk
+ExecStart=@REPO_DIR@/scripts/frigate-watchdog.sh

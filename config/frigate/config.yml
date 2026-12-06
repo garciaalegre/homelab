@@ -1,0 +1,113 @@
+# Frigate configuration (see docs/cameras.md).
+# Credentials come from FRIGATE_* environment variables set in .env.
+# All four cameras go through go2rtc (one connection per camera) and the
+# live view uses the main stream via live.streams.
+
+mqtt:
+  enabled: false
+
+model:
+  path: /openvino-model/ssdlite_mobilenet_v2.xml
+  width: 300
+  height: 300
+  input_tensor: nhwc
+  input_pixel_format: bgr
+  labelmap_path: /openvino-model/coco_91cl_bkgr.txt
+
+detectors:
+  intel:
+    type: openvino
+    device: GPU
+
+# Every camera delivers H.264 (the Anyka ones via the ch0_X.264 paths)
+ffmpeg:
+  hwaccel_args: preset-intel-qsv-h264
+
+go2rtc:
+  streams:
+    merendero_main:
+      - rtsp://{FRIGATE_TAPO_USER}:{FRIGATE_TAPO_PASSWORD}@192.168.18.10:554/stream1
+    merendero_sub:
+      - rtsp://{FRIGATE_TAPO_USER}:{FRIGATE_TAPO_PASSWORD}@192.168.18.10:554/stream2
+    garaje_main:
+      - rtsp://{FRIGATE_TAPO_USER}:{FRIGATE_TAPO_PASSWORD}@192.168.18.11:554/stream1
+    garaje_sub:
+      - rtsp://{FRIGATE_TAPO_USER}:{FRIGATE_TAPO_PASSWORD}@192.168.18.11:554/stream2
+    atico_main:
+      - rtsp://admin:{FRIGATE_CAM_PASSWORD}@192.168.18.13:554/ch0_0.264
+    atico_sub:
+      - rtsp://admin:{FRIGATE_CAM_PASSWORD}@192.168.18.13:554/ch0_1.264
+    terraza_main:
+      - rtsp://admin:{FRIGATE_CAM_PASSWORD}@192.168.18.14:554/ch0_0.264
+    terraza_sub:
+      - rtsp://admin:{FRIGATE_CAM_PASSWORD}@192.168.18.14:554/ch0_1.264
+
+record:
+  enabled: true
+  continuous:
+    days: 0
+  motion:
+    days: 7
+
+detect:
+  width: 640
+  height: 360
+  fps: 5
+
+cameras:
+  merendero:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/merendero_sub
+          input_args: preset-rtsp-restream
+          roles: [detect]
+        - path: rtsp://127.0.0.1:8554/merendero_main
+          input_args: preset-rtsp-restream
+          roles: [record]
+    live:
+      streams:
+        Principal: merendero_main
+        Ligero: merendero_sub
+  garaje:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/garaje_sub
+          input_args: preset-rtsp-restream
+          roles: [detect]
+        - path: rtsp://127.0.0.1:8554/garaje_main
+          input_args: preset-rtsp-restream
+          roles: [record]
+    live:
+      streams:
+        Principal: garaje_main
+        Ligero: garaje_sub
+  atico:
+    ffmpeg:
+      hwaccel_args: []   # software decode: the sub stream does not announce its size and QSV fails ("Picture size 0x0")
+      inputs:
+        - path: rtsp://127.0.0.1:8554/atico_sub
+          input_args: preset-rtsp-restream
+          roles: [detect]
+        - path: rtsp://127.0.0.1:8554/atico_main
+          input_args: preset-rtsp-restream
+          roles: [record]
+    live:
+      streams:
+        Principal: atico_main
+        Ligero: atico_sub
+  terraza:
+    ffmpeg:
+      hwaccel_args: []   # software decode: the sub stream does not announce its size and QSV fails ("Picture size 0x0")
+      inputs:
+        - path: rtsp://127.0.0.1:8554/terraza_sub
+          input_args: preset-rtsp-restream
+          roles: [detect]
+        - path: rtsp://127.0.0.1:8554/terraza_main
+          input_args: preset-rtsp-restream
+          roles: [record]
+    live:
+      streams:
+        Principal: terraza_main
+        Ligero: terraza_sub
+
+version: 0.18-0

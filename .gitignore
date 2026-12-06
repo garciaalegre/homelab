@@ -1,0 +1,24 @@
+# Secrets: never
+.env
+*.env
+!.env.example
+*.key
+*.pem
+*.crt
+secrets/
+
+# Data and state
+data/
+volumes/
+*.db
+*.sqlite*
+*.log
+
+# Host config copies (they describe the network and firewall): never in a public repo
+host/
+host-reference/
+referencia-host/
+
+# OS / tooling
+.DS_Store
+__pycache__/

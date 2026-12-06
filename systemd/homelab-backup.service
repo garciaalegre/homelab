@@ -1,0 +1,12 @@
+[Unit]
+Description=Nightly restic backup of the homelab data
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# root: container data is owned by several users
+ExecStart=@REPO_DIR@/scripts/backup.sh
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=3h
