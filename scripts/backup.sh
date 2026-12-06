@@ -76,7 +76,7 @@ EOF
 
 while IFS= read -r -d '' db; do
   # Only real SQLite files (some apps use .db for other formats)
-  [[ "$(head -c 15 "$db" 2>/dev/null)" == "SQLite format 3" ]] || continue
+  [[ "$(head -c 15 "$db" 2>/dev/null | tr -d '\0')" == "SQLite format 3" ]] || continue
   rel=${db#"$DATA_DIR"/}
   mkdir -p "$STAGING/sqlite/$(dirname "$rel")"
   if sqlite3 "$db" ".backup '$STAGING/sqlite/$rel'"; then
