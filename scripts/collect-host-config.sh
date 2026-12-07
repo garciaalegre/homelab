@@ -80,6 +80,7 @@ if (( WITH_RESCUE )); then
     etc/ser2net.yaml etc/systemd/system/ser2net.service.d etc/systemd/system/wol-enp4s0.service
     etc/systemd/logind.conf.d etc/UPower/UPower.conf etc/dnsmasq.d
     etc/udev/rules.d/99-plc.rules etc/nftables.conf etc/fstab etc/default/grub etc/sysctl.d
+    etc/cron.d/heartbeat
   )
   mkdir -p "$REF/rescue"
   if ssh -o BatchMode=yes -o ConnectTimeout=5 "$RESCUE_HOST" \

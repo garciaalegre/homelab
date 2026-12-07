@@ -37,9 +37,18 @@ free plan):
   grace 10 min. No ping for 15 min → alert.
 - It sends `/fail` when the monitoring itself is broken (Docker not answering,
   Uptime Kuma stopped or unhealthy), the one thing Uptime Kuma cannot report.
-- Optional second check from the rescue box (a cron `curl` to another check):
-  if only the server's check goes silent, the server is down; if both do, it
-  is the power or the internet line.
+- A second check pings from the rescue box (`/etc/cron.d/heartbeat` on the
+  netbook, every 5 min): if only the server's check goes silent, the server is
+  down; if both do, it is the power or the internet line.
+
+## PLC heartbeats
+
+Pinging the serial-to-TCP bridges only proves the bridge is alive, and a TCP
+probe on the PLC port can kick out Node-RED (those bridges accept a single
+client). Instead, **Node-RED pushes to Uptime Kuma after every successful
+read** of each PLC, rate-limited to one push a minute
+(`http://uptime-kuma:3001/api/push/<token>`, both on the `backend` network).
+No push for a few minutes → the PLC, its bridge or Node-RED is down.
 
 ## Health checks
 
