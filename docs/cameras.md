@@ -3,7 +3,7 @@
 ## Frigate
 
 - **Detection** with OpenVINO on the Intel iGPU (`ssdlite_mobilenet_v2`),
-  5 fps on the sub streams. Decoding with Intel QuickSync.
+  5 fps on the sub streams (main stream for the two Anyka cameras). Decoding with Intel QuickSync.
 - **go2rtc restream** for all cameras: one RTSP connection per camera, shared
   by recording, detection and the live view. Cheap cameras support very few
   simultaneous sessions.
@@ -34,13 +34,23 @@ like `undefined`. Discovery story: `tcpdump` on boot to catch the static IP
 and the ONVIF WS-Discovery hello, `nmap` to identify the SoC, then ONVIF
 `GetStreamUri` to find the *good* RTSP paths.
 
-- **RTSP paths:** `ch0_0.264` / `ch0_1.264` serve clean H.264. The
-  community-database path (`user=…_stream=0.sdp`) serves an HEVC stream with
-  a broken SDP.
-- **Green frames:** caused by forcing the H.265 hardware decoder on an H.264
-  stream. Their sub stream also does not announce its size, which makes the
-  QSV decoder fail (`Picture size 0x0 is invalid`); those two cameras decode
-  the 640×360 detection stream in software.
+- **RTSP paths:** `ch0_0.264` serves clean H.264. Despite its name,
+  **`ch0_1.264` (the sub stream) is H.265** — and ONVIF still reports it as
+  H.264, because the ONVIF media profile has no way to say H.265. Ask the
+  restreamer instead:
+  `curl -s "http://127.0.0.1:1984/api/streams?src=<stream>" | grep -oE 'H26[45]'`.
+  The community-database path (`user=…_stream=0.sdp`) serves HEVC with a
+  broken SDP.
+- **That explains two old symptoms:** the QSV *H.264* decoder failing on the
+  sub stream (`Picture size 0x0 is invalid`), and green frames when the H.265
+  hardware decoder was forced on the main (H.264) stream.
+- **And a new one:** decoded in software, one camera's H.265 sub stream kept
+  losing reference frames (`Could not find ref with POC …`), Frigate restarted
+  ffmpeg, and the watchdog reported "cameras without frames" several times an
+  hour. Network was fine (0 % loss). **Fix:** these two cameras use only the
+  H.264 main stream, for recording *and* detection (QSV decode, scaled to
+  640×360). The cost is decoding 1080p instead of 360p, which QuickSync
+  handles easily.
 
 ### [`onvif-cameras.py`](../scripts/onvif-cameras.py)
 

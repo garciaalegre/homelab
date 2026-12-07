@@ -1,7 +1,8 @@
 # Frigate configuration (see docs/cameras.md).
 # Credentials come from FRIGATE_* environment variables set in .env.
 # All four cameras go through go2rtc (one connection per camera) and the
-# live view uses the main stream via live.streams.
+# live view uses the main stream via live.streams. The two Anyka cameras use
+# only their main stream (their "sub" stream is H.265; see docs/cameras.md).
 
 mqtt:
   enabled: false
@@ -19,7 +20,7 @@ detectors:
     type: openvino
     device: GPU
 
-# Every camera delivers H.264 (the Anyka ones via the ch0_X.264 paths)
+# Every stream used here is H.264 (the Anyka main stream via ch0_0.264)
 ffmpeg:
   hwaccel_args: preset-intel-qsv-h264
 
@@ -35,12 +36,8 @@ go2rtc:
       - rtsp://{FRIGATE_TAPO_USER}:{FRIGATE_TAPO_PASSWORD}@192.168.18.11:554/stream2
     atico_main:
       - rtsp://admin:{FRIGATE_CAM_PASSWORD}@192.168.18.13:554/ch0_0.264
-    atico_sub:
-      - rtsp://admin:{FRIGATE_CAM_PASSWORD}@192.168.18.13:554/ch0_1.264
     terraza_main:
       - rtsp://admin:{FRIGATE_CAM_PASSWORD}@192.168.18.14:554/ch0_0.264
-    terraza_sub:
-      - rtsp://admin:{FRIGATE_CAM_PASSWORD}@192.168.18.14:554/ch0_1.264
 
 record:
   enabled: true
@@ -82,32 +79,26 @@ cameras:
         Principal: garaje_main
         Ligero: garaje_sub
   atico:
+    # Anyka: the sub stream (ch0_1) is really H.265 and loses reference frames,
+    # so detection also uses the H.264 main stream (QSV decode, scaled to 640x360).
     ffmpeg:
-      hwaccel_args: []   # software decode: the sub stream does not announce its size and QSV fails ("Picture size 0x0")
       inputs:
-        - path: rtsp://127.0.0.1:8554/atico_sub
-          input_args: preset-rtsp-restream
-          roles: [detect]
         - path: rtsp://127.0.0.1:8554/atico_main
           input_args: preset-rtsp-restream
-          roles: [record]
+          roles: [detect, record]
     live:
       streams:
         Principal: atico_main
-        Ligero: atico_sub
   terraza:
+    # Anyka: the sub stream (ch0_1) is really H.265 and loses reference frames,
+    # so detection also uses the H.264 main stream (QSV decode, scaled to 640x360).
     ffmpeg:
-      hwaccel_args: []   # software decode: the sub stream does not announce its size and QSV fails ("Picture size 0x0")
       inputs:
-        - path: rtsp://127.0.0.1:8554/terraza_sub
-          input_args: preset-rtsp-restream
-          roles: [detect]
         - path: rtsp://127.0.0.1:8554/terraza_main
           input_args: preset-rtsp-restream
-          roles: [record]
+          roles: [detect, record]
     live:
       streams:
         Principal: terraza_main
-        Ligero: terraza_sub
 
 version: 0.18-0
