@@ -44,6 +44,31 @@
   client's: access lists cannot tell VPN users apart.
 - **The VPN can only be tested from outside.** From inside, it fails because
   of NAT loopback; a 0.5 ms ping never came over mobile data.
+- **Never `iptables-save` (or `netfilter-persistent save`) on a Docker host.**
+  It dumps Docker's own chains with the container IPs and bridge names of that
+  moment; restored at every boot, they pile up under Docker's fresh rules and
+  can DNAT ports to containers that no longer exist. Keep only your own chain
+  in `/etc/iptables/rules.v4` and let Docker build the rest:
+
+  ```
+  *filter
+  :DOCKER-USER - [0:0]
+  -A DOCKER-USER -p udp -m udp --dport 53 -j ACCEPT
+  -A DOCKER-USER -p tcp -m tcp --dport 53 -j ACCEPT
+  -A DOCKER-USER -s 172.16.0.0/12 -j ACCEPT
+  -A DOCKER-USER -p udp -m udp --dport 51820 -j ACCEPT
+  -A DOCKER-USER -p tcp -m tcp --dport 80 -j ACCEPT
+  -A DOCKER-USER -p tcp -m tcp --dport 443 -j ACCEPT
+  -A DOCKER-USER -s <vpn-subnet> -p udp -m udp --dport 8555 -j ACCEPT
+  -A DOCKER-USER -s <lan-subnet> -p udp -m udp --dport 8555 -j ACCEPT
+  -A DOCKER-USER -s <vpn-subnet> -p tcp -m tcp --dport 8555 -j ACCEPT
+  -A DOCKER-USER -s <lan-subnet> -p tcp -m tcp --dport 8555 -j ACCEPT
+  -A DOCKER-USER -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+  -A DOCKER-USER -j DROP
+  COMMIT
+  ```
+  Docker never flushes `DOCKER-USER`, so these survive container restarts.
+  Validate edits with `iptables-restore --test` before installing them.
 - **Two firewalls can coexist silently** on a box running Tailscale:
   `iptables -S` shows Tailscale's tables, yours only appear in
   `nft list ruleset`. Never `flush ruleset` in `/etc/nftables.conf`.
