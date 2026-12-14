@@ -9,6 +9,10 @@
 #   2. Refuse (and notify) when:
 #        - there are uncommitted local changes on the server,
 #        - history does not move forward linearly (force push),
+#        - some new commit is not signed by a key listed in ALLOWED_SIGNERS
+#          (a file on the server, outside the repo: a stolen GitHub account
+#          cannot add its own key). Override for one commit with --approve,
+#          which needs an SSH session on the server,
 #        - some container is already unhealthy before starting,
 #        - the change touches a CRITICAL service (wg-easy, nginx-proxy,
 #          adguard): those are applied by hand with --include-critical,
@@ -23,6 +27,8 @@
 #   scripts/deploy.sh                       # same as the timer
 #   scripts/deploy.sh --include-critical    # allow critical services
 #                                           # (connect through the rescue path first!)
+#   scripts/deploy.sh --approve <commit>    # deploy that exact commit even if some
+#                                           # commit is unsigned (review --plan first)
 
 set -euo pipefail
 
@@ -42,18 +48,21 @@ source "$REPO_DIR/scripts/lib.sh"
 BRANCH="${BRANCH:-deploy}"
 CRITICAL="${CRITICAL:-wg-easy nginx-proxy adguard}"
 HEALTH_WAIT="${HEALTH_WAIT:-300}"           # seconds
+ALLOWED_SIGNERS="${ALLOWED_SIGNERS:-/etc/homelab/allowed_signers}"
 DATA_DIR=$(env_get DATA_DIR)
 STATE="${STATE:-$DATA_DIR/.deploy}"
 MANAGED="scripts/managed-files.txt"
 
-PLAN=0; WITH_CRITICAL=0
-for a in "$@"; do
-  case "$a" in
+PLAN=0; WITH_CRITICAL=0; APPROVE=""
+while (( $# )); do
+  case "$1" in
     --plan) PLAN=1 ;;
     --include-critical) WITH_CRITICAL=1 ;;
-    -h|--help) sed -n '2,25p' "$REPO_DIR/scripts/deploy.sh"; exit 0 ;;
-    *) echo "Unknown option: $a" >&2; exit 2 ;;
+    --approve) APPROVE="${2:?--approve needs a commit}"; shift ;;
+    -h|--help) sed -n '2,/^$/p' "$REPO_DIR/scripts/deploy.sh"; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
+  shift
 done
 
 cd "$REPO_DIR"
@@ -144,6 +153,38 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
 fi
 if ! git merge-base --is-ancestor "$OLD" "$NEW"; then
   notify_once "ff-$NEW" "NOT deploying $SHORT: branch $BRANCH does not move forward linearly from ${OLD:0:7} (force push?). Check by hand."
+  exit 1
+fi
+
+# --- Signatures -------------------------------------------------------------
+# Every commit between OLD and NEW must carry a good signature (%G? = G) from
+# a key in ALLOWED_SIGNERS. Checking all of them, not only the tip, also
+# catches a foreign commit that got pulled and built upon by mistake.
+unsigned=""
+if [[ ! -r "$ALLOWED_SIGNERS" ]]; then
+  unsigned="(cannot read $ALLOWED_SIGNERS) "
+else
+  while IFS='|' read -r c st who; do
+    [[ "$st" == G ]] || unsigned+="${c:0:7}[$st${who:+ $who}] "
+  done < <(git -c gpg.ssh.program=ssh-keygen -c gpg.ssh.allowedSignersFile="$ALLOWED_SIGNERS" \
+             log --format='%H|%G?|%GS' "$OLD..$NEW")
+fi
+APPROVED=0
+if [[ -n "$APPROVE" ]]; then
+  if [[ "$(git rev-parse --verify --quiet "$APPROVE^{commit}")" != "$NEW" ]]; then
+    echo "--approve $APPROVE is not the commit waiting to be deployed ($SHORT)" >&2; exit 2
+  fi
+  APPROVED=1
+fi
+if [[ -z "$unsigned" ]]; then
+  log "Signatures OK ($(git rev-list --count "$OLD..$NEW") commits)."
+elif (( APPROVED )); then
+  log "Commits without a valid signature, approved by hand: $unsigned"
+elif (( PLAN )); then
+  log "Would REFUSE: commits without a valid signature: $unsigned"
+else
+  notify_once "sig-$NEW" "🔐 NOT deploying $SHORT: commits without a valid signature: $unsigned
+If you made them (e.g. on github.com), review on the server with 'scripts/deploy.sh --plan' and run 'scripts/deploy.sh --approve $SHORT'. If you did not: someone else pushed to the repository."
   exit 1
 fi
 bad=$(unhealthy)

@@ -35,7 +35,7 @@ flowchart LR
 | | |
 |---|---|
 | **Zero exposed services** | Only `51820/udp` is forwarded. Web UIs are reachable through the VPN; admin panels bind to `127.0.0.1` and need an SSH tunnel. A second box with Tailscale is an independent rescue path. → [security](docs/security.md) |
-| **GitOps without opening ports** | Push to `main` → CI validates → promotes a `deploy` branch → the server pulls it every 15 min, applies only what changed, waits for health checks and **rolls back automatically**. Changes to the VPN, proxy or DNS are never applied unattended. → [gitops](docs/gitops.md) |
+| **GitOps without opening ports** | Push to `main` → CI validates → promotes a `deploy` branch → the server pulls it every 15 min, applies only what changed, waits for health checks and **rolls back automatically**. Only commits **signed with a key that never leaves the laptop** are deployed, so a stolen GitHub account is not enough. Changes to the VPN, proxy or DNS are never applied unattended. → [gitops](docs/gitops.md) |
 | **Policy as CI** | Every image pinned by digest, no port on `0.0.0.0` unless allow-listed, no Docker socket unless allow-listed, no secrets in the compose file. → [`ci/check-compose.sh`](ci/check-compose.sh) |
 | **Industrial PLCs from a browser** | Two Omron PLCs (CP1E, CP1L) speak Host Link C-mode over TCP, with frames built and checksummed by hand in Node-RED. → [plc-node-red](docs/plc-node-red.md) |
 | **Cheap cameras tamed** | No-name Anyka cameras with a broken web UI, no NTP and no RTC are managed over raw ONVIF SOAP: clock, bitrate, gateway (no internet for them). → [cameras](docs/cameras.md) |

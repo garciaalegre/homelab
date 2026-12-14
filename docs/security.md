@@ -27,6 +27,7 @@
 | Split-horizon DNS | AdGuard rewrites `*.<domain>` to the server's LAN IP, so the names work inside without any public port |
 | Docker `DOCKER-USER` chain | Docker bypasses the host firewall for published ports; the few that must be published (WebRTC) are filtered there |
 | Compose policy | CI rejects any port on `0.0.0.0` that is not allow-listed (`ci/allowed-ports.txt`) |
+| Signed deployments | The server only deploys commits signed by a key listed in a root-owned file outside the repo. A stolen GitHub account can push, but nothing gets deployed. → [gitops](gitops.md#signed-commits-github-is-not-trusted) |
 | Docker socket | Autoheal and Diun go through `docker-socket-proxy` with `POST=0` (read-only + container restarts). Verified: `POST /containers/create` → **403** |
 | Cameras | Treated as hostile hardware: no internet access (bogus default gateway set over ONVIF), P2P cloud disabled |
 
