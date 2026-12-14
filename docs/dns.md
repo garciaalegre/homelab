@@ -20,7 +20,7 @@ rewrites, so in an emergency use IP addresses, not names.
 ## Why it is not yet the LAN's DNS
 
 When AdGuard was handed to the whole LAN, some phones and a TV stick
-sometimes refused the Wi-Fi. The checklist before trying again:
+sometimes refused the Wi-Fi. The checklist before trying again to do in home:
 
 - `allowed_clients` in AdGuard **silently drops** queries from clients not
   listed — loopback, Tailscale and every Docker network must be there;
