@@ -140,7 +140,7 @@ services:
   # NVR: Frigate with OpenVINO on the Intel iGPU (see docs/cameras.md)
   # ---------------------------------------------------------------------------
   frigate:
-    image: ghcr.io/blakeblackshear/frigate:0.18.3@sha256:d1a3e0008557bb3f3314d442ecd4ba68e9b16ab7872d64612649f7a6e5156635
+    image: ghcr.io/blakeblackshear/frigate:0.18.4@sha256:8fb6d291e58e6ace8bf597a88090b54a4227f01f52573f3c7aec421e3de9821b
     container_name: frigate
     restart: unless-stopped
     labels:
@@ -211,7 +211,7 @@ services:
   # Availability monitoring + Telegram alerts: Uptime Kuma
   # ---------------------------------------------------------------------------
   uptime-kuma:
-    image: louislam/uptime-kuma:2.5.12@sha256:8e4b6bef96417ec98a35dc103c99cc64fc229a01e584e56d95d9004d2003c02a
+    image: louislam/uptime-kuma:2.5.13@sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e
     container_name: uptime-kuma
     restart: unless-stopped
     # Resolve the public names to the LAN IP so the HTTPS checks go through
@@ -294,7 +294,7 @@ services:
   # Restarts containers that turn unhealthy (only those labelled autoheal=true)
   # ---------------------------------------------------------------------------
   autoheal:
-    image: willfarrell/autoheal:latest@sha256:068de6f13cd02e010ca8f06b0d34ef81db2b4ec392475e16433a9bcde6603884
+    image: willfarrell/autoheal:latest@sha256:6f4438377091637d166e02af1bef92286919303a7800496c7f6f4ec2965113eb
     container_name: autoheal
     restart: unless-stopped
     security_opt:
@@ -341,7 +341,7 @@ services:
   # published through the proxy: localhost + SSH tunnel only.
   # ---------------------------------------------------------------------------
   portainer:
-    image: portainer/portainer-ce:2.45.4-alpine@sha256:15f6680e9c3260154684343566df3c168956e352a8cca8a50bcd81ce31df0143
+    image: portainer/portainer-ce:2.45.6-alpine@sha256:d6763f4fe52489f0610ef1dd43c445aa78d797f0fb65ca88a84608e1d78992a4
     container_name: portainer
     restart: unless-stopped
     security_opt:
